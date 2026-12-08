@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import {
   assertDailyClaimCountAllowed,
   assertDailyPostCountAllowed,
+  assertItemClaimNotBlockedByRejections,
 } from "./limits.rules.js";
 
 /**
@@ -43,4 +44,20 @@ export async function assertWithinDailyClaimLimit(userId, now = new Date()) {
   });
 
   assertDailyClaimCountAllowed(claimsToday, endUtc);
+}
+
+/**
+ * Enforces M1-12 / FR-AB-02 / BR-07: after 3 rejected claims on the same item,
+ * the same user can no longer claim that item.
+ */
+export async function assertCanClaimFoundItem(userId, foundItemId) {
+  const rejectedCount = await prisma.claim.count({
+    where: {
+      claimantId: userId,
+      foundItemId,
+      status: "REJECTED",
+    },
+  });
+
+  assertItemClaimNotBlockedByRejections(rejectedCount);
 }

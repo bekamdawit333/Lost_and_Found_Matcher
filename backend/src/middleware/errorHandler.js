@@ -11,6 +11,11 @@ export function notFoundHandler(_req, res) {
 
 export function errorHandler(err, _req, res, _next) {
   if (err instanceof AppError) {
+    if (err.retryAt) {
+      const retryDate = err.retryAt instanceof Date ? err.retryAt : new Date(err.retryAt);
+      const secondsUntilRetry = Math.max(1, Math.ceil((retryDate.getTime() - Date.now()) / 1000));
+      res.set("Retry-After", String(secondsUntilRetry));
+    }
     return res.status(err.statusCode).json(err.toJSON());
   }
 

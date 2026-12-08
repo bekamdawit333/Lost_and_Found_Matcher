@@ -18,3 +18,21 @@ export function getEatDayBounds(now = new Date()) {
     endUtc: new Date(endUtcMs),
   };
 }
+
+/**
+ * Formats a Date as a readable East Africa Time (UTC+03:00) timestamp
+ * for user-facing retry messages (FR-AB-05, BR-10).
+ */
+export function formatEatDateTime(date) {
+  const shifted = new Date(date.getTime() + EAT_OFFSET_MS);
+  const pad = (n) => String(n).padStart(2, "0");
+
+  const year = shifted.getUTCFullYear();
+  const month = pad(shifted.getUTCMonth() + 1);
+  const day = pad(shifted.getUTCDate());
+  const hours = pad(shifted.getUTCHours());
+  const minutes = pad(shifted.getUTCMinutes());
+  const seconds = pad(shifted.getUTCSeconds());
+
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds} EAT`;
+}

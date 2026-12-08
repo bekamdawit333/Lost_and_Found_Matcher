@@ -1,5 +1,6 @@
 import argon2 from "argon2";
 import { env } from "../../config/env.js";
+import { formatEatDateTime } from "../../lib/eat.js";
 import {
   conflictError,
   forbiddenError,
@@ -67,8 +68,9 @@ export async function loginUser({ email, password }) {
   const now = new Date();
   if (isAccountLocked(user.lockedUntil, now)) {
     throw forbiddenError(
-      `Account is temporarily locked due to failed sign-in attempts. Try again after ${user.lockedUntil.toISOString()}`,
+      `Account is temporarily locked due to failed sign-in attempts. Try again after ${formatEatDateTime(user.lockedUntil)}`,
       "ACCOUNT_LOCKED",
+      user.lockedUntil,
     );
   }
 
@@ -85,8 +87,9 @@ export async function loginUser({ email, password }) {
 
     if (nextState.isNowLocked) {
       throw forbiddenError(
-        `Account is temporarily locked due to failed sign-in attempts. Try again after ${nextState.lockedUntil.toISOString()}`,
+        `Account is temporarily locked due to failed sign-in attempts. Try again after ${formatEatDateTime(nextState.lockedUntil)}`,
         "ACCOUNT_LOCKED",
+        nextState.lockedUntil,
       );
     }
 

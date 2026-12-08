@@ -1,4 +1,6 @@
+import { validationError } from "../lib/errors.js";
 import {
+  assertCanClaimFoundItem,
   assertWithinDailyClaimLimit,
   assertWithinDailyPostLimit,
 } from "../modules/limits/limits.service.js";
@@ -18,5 +20,21 @@ export async function enforceDailyPostLimit(req, _res, next) {
  */
 export async function enforceDailyClaimLimit(req, _res, next) {
   await assertWithinDailyClaimLimit(req.user.id);
+  return next();
+}
+
+/**
+ * Express middleware enforcing the 3-rejection per-item block (M1-12 / FR-AB-02, BR-07).
+ * Reads foundItemId from params (`:foundItemId` or `:id`) or request body.
+ */
+export async function enforceItemRejectionBlock(req, _res, next) {
+  const rawId = req.params?.foundItemId ?? req.params?.id ?? req.body?.foundItemId;
+  const foundItemId = Number.parseInt(String(rawId ?? ""), 10);
+
+  if (!Number.isInteger(foundItemId) || foundItemId <= 0) {
+    return next(validationError("Found item id must be a positive integer", "foundItemId"));
+  }
+
+  await assertCanClaimFoundItem(req.user.id, foundItemId);
   return next();
 }

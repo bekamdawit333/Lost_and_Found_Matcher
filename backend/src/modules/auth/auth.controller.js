@@ -1,4 +1,4 @@
-import { loginUser, registerUser } from "./auth.service.js";
+import { loginUser, logoutSession, registerUser, renewSession } from "./auth.service.js";
 
 export async function register(req, res) {
   const user = await registerUser(req.body);
@@ -7,6 +7,16 @@ export async function register(req, res) {
 
 export async function login(req, res) {
   const session = await loginUser(req.body);
+  return res.status(200).json(session);
+}
+
+export async function logout(req, res) {
+  await logoutSession(req.session.id);
+  return res.status(200).json({ message: "Signed out successfully" });
+}
+
+export async function renew(req, res) {
+  const session = await renewSession(req.session.id);
   return res.status(200).json(session);
 }
 

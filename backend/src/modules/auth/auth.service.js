@@ -91,3 +91,47 @@ export async function loginUser({ email, password }) {
     user: safeUser,
   };
 }
+
+export async function logoutSession(sessionId) {
+  await prisma.session.update({
+    where: { id: sessionId },
+    data: { endedAt: new Date() },
+  });
+}
+
+export async function renewSession(sessionId) {
+  const now = new Date();
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: {
+      id: true,
+      endedAt: true,
+      expiresAt: true,
+      renewableUntil: true,
+    },
+  });
+
+  if (!session || session.endedAt !== null || session.expiresAt <= now) {
+    throw unauthorizedError("Session is invalid or has expired", "SESSION_EXPIRED");
+  }
+
+  if (session.renewableUntil <= now) {
+    throw unauthorizedError("Session renewal window has expired", "SESSION_RENEWAL_EXPIRED");
+  }
+
+  const ttlMs = env.sessionTtlMinutes * 60 * 1000;
+  const expiresAt = new Date(Math.min(now.getTime() + ttlMs, session.renewableUntil.getTime()));
+
+  await prisma.session.update({
+    where: { id: session.id },
+    data: {
+      lastSeenAt: now,
+      expiresAt,
+    },
+  });
+
+  return {
+    expiresAt,
+    renewableUntil: session.renewableUntil,
+  };
+}

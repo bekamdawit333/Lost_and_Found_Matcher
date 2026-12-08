@@ -1,6 +1,11 @@
 import argon2 from "argon2";
 import { env } from "../../config/env.js";
-import { conflictError, forbiddenError, unauthorizedError } from "../../lib/errors.js";
+import {
+  conflictError,
+  forbiddenError,
+  unauthorizedError,
+  validationError,
+} from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { generateSessionToken, hashSessionToken } from "../../lib/tokens.js";
 import { computeFailedLoginUpdate, isAccountLocked } from "./lockout.js";
@@ -170,4 +175,38 @@ export async function renewSession(sessionId) {
     expiresAt,
     renewableUntil: session.renewableUntil,
   };
+}
+
+export async function changeUserPassword(userId, { currentPassword, newPassword }) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      passwordHash: true,
+      isActive: true,
+    },
+  });
+
+  if (!user) {
+    throw unauthorizedError("Authentication required");
+  }
+
+  if (!user.isActive) {
+    throw forbiddenError("Account is deactivated", "ACCOUNT_DEACTIVATED");
+  }
+
+  const validCurrentPassword = await argon2.verify(user.passwordHash, currentPassword);
+  if (!validCurrentPassword) {
+    throw validationError(
+      "Current password is incorrect",
+      "currentPassword",
+      "INVALID_CURRENT_PASSWORD",
+    );
+  }
+
+  const passwordHash = await argon2.hash(newPassword);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash },
+  });
 }

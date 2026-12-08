@@ -35,6 +35,14 @@ export function forbiddenError(message = "You do not have permission to perform 
   return new AppError(403, code, message);
 }
 
+export function notFoundError(message = "The requested resource was not found", code = "NOT_FOUND") {
+  return new AppError(404, code, message);
+}
+
 export function conflictError(message, field = null, code = "CONFLICT") {
   return new AppError(409, code, message, field);
+}
+
+export function tooManyRequestsError(message, code = "RATE_LIMIT_EXCEEDED") {
+  return new AppError(429, code, message);
 }

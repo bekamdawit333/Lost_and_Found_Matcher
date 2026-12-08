@@ -3,6 +3,7 @@ import { env } from "../../config/env.js";
 import { conflictError, forbiddenError, unauthorizedError } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { generateSessionToken, hashSessionToken } from "../../lib/tokens.js";
+import { computeFailedLoginUpdate, isAccountLocked } from "./lockout.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,6 +46,7 @@ export async function loginUser({ email, password }) {
     select: {
       ...safeUserSelect,
       passwordHash: true,
+      failedLoginCount: true,
       lockedUntil: true,
     },
   });
@@ -58,13 +60,42 @@ export async function loginUser({ email, password }) {
   }
 
   const now = new Date();
-  if (user.lockedUntil && user.lockedUntil > now) {
-    throw forbiddenError("Account is temporarily locked due to failed sign-in attempts", "ACCOUNT_LOCKED");
+  if (isAccountLocked(user.lockedUntil, now)) {
+    throw forbiddenError(
+      `Account is temporarily locked due to failed sign-in attempts. Try again after ${user.lockedUntil.toISOString()}`,
+      "ACCOUNT_LOCKED",
+    );
   }
 
   const validPassword = await argon2.verify(user.passwordHash, password);
   if (!validPassword) {
+    const nextState = computeFailedLoginUpdate(user, now);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginCount: nextState.failedLoginCount,
+        lockedUntil: nextState.lockedUntil,
+      },
+    });
+
+    if (nextState.isNowLocked) {
+      throw forbiddenError(
+        `Account is temporarily locked due to failed sign-in attempts. Try again after ${nextState.lockedUntil.toISOString()}`,
+        "ACCOUNT_LOCKED",
+      );
+    }
+
     throw unauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
+  }
+
+  if (user.failedLoginCount > 0 || user.lockedUntil !== null) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    });
   }
 
   const rawToken = generateSessionToken();
@@ -82,7 +113,12 @@ export async function loginUser({ email, password }) {
     },
   });
 
-  const { passwordHash: _passwordHash, lockedUntil: _lockedUntil, ...safeUser } = user;
+  const {
+    passwordHash: _passwordHash,
+    failedLoginCount: _failedLoginCount,
+    lockedUntil: _lockedUntil,
+    ...safeUser
+  } = user;
 
   return {
     token: rawToken,

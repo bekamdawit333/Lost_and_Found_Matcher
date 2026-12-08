@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "../src/lib/errors.js";
 import { getEatDayBounds } from "../src/lib/eat.js";
-import { assertDailyPostCountAllowed, DAILY_POST_LIMIT } from "../src/modules/limits/limits.rules.js";
+import {
+  assertDailyClaimCountAllowed,
+  assertDailyPostCountAllowed,
+  DAILY_CLAIM_LIMIT,
+  DAILY_POST_LIMIT,
+} from "../src/modules/limits/limits.rules.js";
 
 describe("M1-09 East Africa Time & daily posting limit", () => {
   it("computes EAT day bounds across UTC midnight boundary (21:00 UTC = 00:00 EAT)", () => {
@@ -29,6 +34,22 @@ describe("M1-09 East Africa Time & daily posting limit", () => {
         err instanceof AppError &&
         err.statusCode === 429 &&
         err.code === "DAILY_POST_LIMIT_REACHED" &&
+        err.message.includes(retryAt.toISOString()),
+    );
+  });
+
+  it("allows up to 3 claims per EAT day and refuses the 4th (M1-11)", () => {
+    const retryAt = new Date("2026-12-09T21:00:00.000Z");
+
+    assert.doesNotThrow(() => assertDailyClaimCountAllowed(0, retryAt));
+    assert.doesNotThrow(() => assertDailyClaimCountAllowed(DAILY_CLAIM_LIMIT - 1, retryAt));
+
+    assert.throws(
+      () => assertDailyClaimCountAllowed(DAILY_CLAIM_LIMIT, retryAt),
+      (err) =>
+        err instanceof AppError &&
+        err.statusCode === 429 &&
+        err.code === "DAILY_CLAIM_LIMIT_REACHED" &&
         err.message.includes(retryAt.toISOString()),
     );
   });

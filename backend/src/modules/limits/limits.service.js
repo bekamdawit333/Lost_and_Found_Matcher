@@ -1,6 +1,9 @@
 import { getEatDayBounds } from "../../lib/eat.js";
 import { prisma } from "../../lib/prisma.js";
-import { assertDailyPostCountAllowed } from "./limits.rules.js";
+import {
+  assertDailyClaimCountAllowed,
+  assertDailyPostCountAllowed,
+} from "./limits.rules.js";
 
 /**
  * Enforces FR-AB-03: at most 10 lost reports + found items combined in one EAT day.
@@ -24,4 +27,20 @@ export async function assertWithinDailyPostLimit(userId, now = new Date()) {
   ]);
 
   assertDailyPostCountAllowed(lostCount + foundCount, endUtc);
+}
+
+/**
+ * Enforces FR-AB-01 / BR-07: at most 3 claims submitted in one EAT day.
+ */
+export async function assertWithinDailyClaimLimit(userId, now = new Date()) {
+  const { startUtc, endUtc } = getEatDayBounds(now);
+
+  const claimsToday = await prisma.claim.count({
+    where: {
+      claimantId: userId,
+      createdAt: { gte: startUtc, lt: endUtc },
+    },
+  });
+
+  assertDailyClaimCountAllowed(claimsToday, endUtc);
 }

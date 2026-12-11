@@ -27,7 +27,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+
     "@prisma/prisma7": "^7.10.1",
     "tsx": "^4.23.15"
+
+    "prisma": "^7.10.1"
+
   }
 }

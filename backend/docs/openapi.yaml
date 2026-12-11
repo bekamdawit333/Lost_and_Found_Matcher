@@ -1,0 +1,466 @@
+openapi: 3.0.3
+info:
+  title: Lost and Found Matcher API
+  version: 1.0.0
+  description: >
+    Backend API for the campus Lost and Found Matcher system.
+    Currently documents Member 1 operations (Access, Accounts, Moderation, and Limits).
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque session token returned by POST /api/auth/login
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Password must be at least 8 characters long
+            field:
+              type: string
+              example: password
+            retryAt:
+              type: string
+              format: date-time
+              example: "2026-12-08T14:15:00.000Z"
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        fullName:
+          type: string
+          example: Abreham Tesfaye
+        email:
+          type: string
+          format: email
+          example: abreham@campus.edu
+        phone:
+          type: string
+          example: "+251911223344"
+        role:
+          type: string
+          enum: [USER, ADMIN]
+          example: USER
+        isActive:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+
+    SessionInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 12
+        expiresAt:
+          type: string
+          format: date-time
+        renewableUntil:
+          type: string
+          format: date-time
+
+    RemovalRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 4
+        adminId:
+          type: integer
+          example: 1
+        lostReportId:
+          type: integer
+          nullable: true
+          example: 15
+        foundItemId:
+          type: integer
+          nullable: true
+          example: null
+        reason:
+          type: string
+          example: Spam or duplicate posting
+        createdAt:
+          type: string
+          format: date-time
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      description: Confirms the API server is running.
+      responses:
+        "200":
+          description: Server is healthy
+          content:
+            application/json:
+              example:
+                status: ok
+
+  /api/auth/register:
+    post:
+      summary: Register a new user account (M1-02)
+      description: >
+        Creates a new active USER account. Emails are trimmed, lowercased, and must be unique.
+        Passwords must be at least 8 characters and include at least one letter and one number.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, phone, password]
+              properties:
+                fullName: { type: string }
+                email: { type: string, format: email }
+                phone: { type: string }
+                password: { type: string, minLength: 8 }
+            example:
+              fullName: Abreham Tesfaye
+              email: abreham@campus.edu
+              phone: "+251911223344"
+              password: Password1
+      responses:
+        "201":
+          description: User registered
+          content:
+            application/json:
+              example:
+                user:
+                  id: 1
+                  fullName: Abreham Tesfaye
+                  email: abreham@campus.edu
+                  phone: "+251911223344"
+                  role: USER
+                  isActive: true
+                  createdAt: "2026-12-08T10:00:00.000Z"
+        "400":
+          description: Validation error (weak password or invalid field)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/login:
+    post:
+      summary: Sign in and start a session (M1-03, M1-06)
+      description: >
+        Authenticates an active user and issues a Bearer session token.
+        Locks the account for 15 minutes after 5 consecutive failed attempts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+            example:
+              email: abreham@campus.edu
+              password: Password1
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              example:
+                token: "opaque-session-token"
+                expiresAt: "2026-12-08T10:30:00.000Z"
+                renewableUntil: "2026-12-15T10:00:00.000Z"
+                user:
+                  id: 1
+                  fullName: Abreham Tesfaye
+                  email: abreham@campus.edu
+                  phone: "+251911223344"
+                  role: USER
+                  isActive: true
+        "401":
+          description: Invalid email or password
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Account deactivated or temporarily locked (includes retryAt when locked)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/logout:
+    post:
+      summary: Sign out of the current session (M1-05)
+      description: Ends the current session so the Bearer token can no longer be used.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Signed out
+          content:
+            application/json:
+              example:
+                message: Signed out successfully
+        "401":
+          description: Missing, invalid, or expired session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/renew:
+    post:
+      summary: Renew an active session (M1-05)
+      description: Extends the session inactivity expiry without re-entering the password, up to 7 days from sign-in.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Session renewed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expiresAt: { type: string, format: date-time }
+                  renewableUntil: { type: string, format: date-time }
+        "401":
+          description: Session expired or past 7-day renewal window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/change-password:
+    post:
+      summary: Change current user password (M1-07)
+      description: Verifies currentPassword and updates to a new password meeting FR-AC-02 rules.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 8 }
+            example:
+              currentPassword: Password1
+              newPassword: NewPassword2
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              example:
+                message: Password changed successfully
+        "400":
+          description: Incorrect current password or weak new password
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or expired session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/me:
+    get:
+      summary: Get current user and session (M1-03)
+      description: Returns the authenticated user's profile and active session metadata.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current user and session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  session: { $ref: "#/components/schemas/SessionInfo" }
+        "401":
+          description: Missing or expired session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/admin/users/{id}/role:
+    patch:
+      summary: Grant or update a user's role (M1-08)
+      description: Administrator-only endpoint to grant ADMIN (or set USER) role.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [USER, ADMIN], default: ADMIN }
+            example:
+              role: ADMIN
+      responses:
+        "200":
+          description: Updated user
+        "403":
+          description: Non-administrator refused
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: User not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/admin/users/{id}/status:
+    patch:
+      summary: Set user active status (M1-08)
+      description: Administrator-only endpoint to deactivate or reactivate an account. Deactivating ends active sessions.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isActive]
+              properties:
+                isActive: { type: boolean }
+            example:
+              isActive: false
+      responses:
+        "200":
+          description: Updated user
+        "403":
+          description: Non-administrator refused or self-deactivation attempted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/admin/users/{id}/deactivate:
+    patch:
+      summary: Deactivate a user account (M1-08)
+      description: Administrator-only shorthand to set isActive=false and end active sessions.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Account deactivated
+        "403":
+          description: Non-administrator refused
+
+  /api/admin/users/{id}/reactivate:
+    patch:
+      summary: Reactivate a user account (M1-08)
+      description: Administrator-only shorthand to set isActive=true.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Account reactivated
+        "403":
+          description: Non-administrator refused
+
+  /api/admin/moderation/lost-reports/{id}/remove:
+    post:
+      summary: Remove a lost report with reason (M1-10)
+      description: Administrator-only transactional removal setting removedAt and creating a RemovalRecord.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 500 }
+            example:
+              reason: Violates campus posting guidelines
+      responses:
+        "200":
+          description: Lost report removed
+        "403":
+          description: Non-administrator refused
+        "404":
+          description: Post not found
+        "409":
+          description: Post already removed
+
+  /api/admin/moderation/found-items/{id}/remove:
+    post:
+      summary: Remove a found item with reason (M1-10)
+      description: Administrator-only transactional removal setting removedAt and creating a RemovalRecord.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 500 }
+            example:
+              reason: Duplicate or spam item posting
+      responses:
+        "200":
+          description: Found item removed
+        "403":
+          description: Non-administrator refused
+        "404":
+          description: Post not found
+        "409":
+          description: Post already removed
